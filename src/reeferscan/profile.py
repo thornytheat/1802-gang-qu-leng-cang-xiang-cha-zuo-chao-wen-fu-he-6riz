@@ -1,0 +1,14 @@
+reefer_TITLE = '港区冷藏箱插座超温复核'
+reefer_ROLE = '码头冷箱巡检员'
+reefer_DOCUMENT = '插座复核单'
+reefer_OUTCOME = '复核窗口失温概率'
+reefer_UNIT = '概率'
+reefer_ACTION = '派发带测温巡线'
+reefer_HOLD = '冻结封条争议箱'
+reefer_BASE_CAPACITY = 200
+reefer_CAPACITY_LABEL = '巡检分钟'
+reefer_AREA_NAMES = ('东区插座', '西区插座', '船边临时架')
+reefer_BRIEF = '断接环境下优先复核电柜与门封证据，复核与现场保温动作分别留底。'
+reefer_FIELDS = (('return_temp', '回风偏差', '1', '16'), ('reconnects', '重接次数', '0', '9'), ('amp_spread', '电流振幅', '1', '26'), ('door_minutes', '门封开启', '0', '36'))
+reefer_ALGORITHM = 'logistic'
+reefer_CLASSIFICATION = True
