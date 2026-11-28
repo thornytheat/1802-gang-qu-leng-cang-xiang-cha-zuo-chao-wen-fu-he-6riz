@@ -16,6 +16,7 @@
   <form id="controls" class="tools">
     <label for="capacity">巡检分钟<input id="capacity" type="number" min="0" max="5000" required></label>
     <label for="unavailable">停用分区<select id="unavailable"><option value="">无</option></select></label>
+    <label for="strategy">排班策略<select id="strategy"><option value="point">点概率试算</option><option value="band-robust">区间稳健试算</option></select></label>
     <button type="submit" id="preview">重算方案</button>
     <button type="button" class="secondary" id="export">下载 CSV</button>
     <button type="button" class="secondary" id="issue" disabled>签发方案</button>

@@ -20,6 +20,7 @@ app.mount('/assets',StaticFiles(directory=reefer_WEB),name='assets')
 class reefer_Scenario(BaseModel):
     capacity: int = Field(default=reefer_BASE_CAPACITY, strict=True, ge=0, le=5000)
     unavailable: list[str] = Field(default_factory=list, max_length=3)
+    strategy: str = Field(default='point', pattern='^(point|band-robust)$')
 
 class reefer_Issue(reefer_Scenario):
     fingerprint: str = Field(min_length=64,max_length=64)
@@ -49,6 +50,8 @@ def reefer_storage():
 
 def reefer_preview(session,scenario):
     try:
+        if scenario.strategy == 'band-robust':
+            return session.robust_document(scenario.capacity,scenario.unavailable)
         return session.document(scenario.capacity,scenario.unavailable)
     except ValueError as reefer_error:
         raise HTTPException(status_code=422,detail=str(reefer_error)) from reefer_error
@@ -75,6 +78,13 @@ def reefer_active_plan():
 @app.post('/api/preview')
 def scenario(request:reefer_Scenario):
     session = current()
+    if request.strategy == 'band-robust':
+        report = reefer_preview(session,request)
+        legacy = session.document(request.capacity,request.unavailable)
+        comparison = {'before':legacy['summary'],'after':report['summary'],
+                      'changed':session.robust_affected(request.capacity,request.unavailable),
+                      'guardrail':report['guardrail']}
+        return {'report':report,'comparison':comparison}
     return {'report':reefer_preview(session,request),'comparison':session.difference(request.capacity,request.unavailable)}
 
 @app.get('/api/records/{reference}')
@@ -98,9 +108,13 @@ def reefer_rejections():
 
 @app.get('/api/export')
 def reefer_file_export(capacity:Annotated[int,Query(ge=0,le=5000)]=reefer_BASE_CAPACITY,
-                unavailable:Annotated[list[str] | None,Query()]=None):
+                unavailable:Annotated[list[str] | None,Query()]=None,
+                strategy:Annotated[str,Query(pattern='^(point|band-robust)$')]='point'):
     try:
-        key,plan,_ = current().preview(capacity,unavailable or ())
+        if strategy == 'band-robust':
+            key,plan,_,_ = current().robust_preview(capacity,unavailable or ())
+        else:
+            key,plan,_ = current().preview(capacity,unavailable or ())
     except ValueError as reefer_error:
         raise HTTPException(status_code=422,detail=str(reefer_error)) from reefer_error
     reefer_file = reefer_export_plan(plan,key)

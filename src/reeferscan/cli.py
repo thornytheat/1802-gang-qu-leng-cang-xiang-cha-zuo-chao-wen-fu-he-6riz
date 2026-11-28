@@ -17,6 +17,7 @@ def reefer_main(arguments=None):
         reefer_task = reefer_actions.add_parser(name)
         reefer_task.add_argument('--capacity',type=int,default=reefer_BASE_CAPACITY)
         reefer_task.add_argument('--unavailable',action='append',default=[])
+        reefer_task.add_argument('--strategy',choices=('point','band-robust'),default='point')
         if name=='export':
             reefer_task.add_argument('destination',type=Path)
     reefer_detail = reefer_actions.add_parser('record')
@@ -31,11 +32,24 @@ def reefer_main(arguments=None):
         elif reefer_config.command=='record':
             report=session.explain(reefer_config.reference)
         elif reefer_config.command=='plan':
-            report=session.document(reefer_config.capacity,reefer_config.unavailable)
+            if reefer_config.strategy=='band-robust':
+                report=session.robust_document(reefer_config.capacity,reefer_config.unavailable)
+            else:
+                report=session.document(reefer_config.capacity,reefer_config.unavailable)
         elif reefer_config.command=='compare':
-            report=session.difference(reefer_config.capacity,reefer_config.unavailable)
+            if reefer_config.strategy=='band-robust':
+                legacy=session.document(reefer_config.capacity,reefer_config.unavailable)
+                robust=session.robust_document(reefer_config.capacity,reefer_config.unavailable)
+                report={'before':legacy['summary'],'after':robust['summary'],
+                        'changed':session.robust_affected(reefer_config.capacity,reefer_config.unavailable),
+                        'guardrail':robust['guardrail']}
+            else:
+                report=session.difference(reefer_config.capacity,reefer_config.unavailable)
         else:
-            key,plan,_=session.preview(reefer_config.capacity,reefer_config.unavailable)
+            if reefer_config.strategy=='band-robust':
+                key,plan,_,_=session.robust_preview(reefer_config.capacity,reefer_config.unavailable)
+            else:
+                key,plan,_=session.preview(reefer_config.capacity,reefer_config.unavailable)
             reefer_export=reefer_export_plan(plan,key)
             reefer_config.destination.write_bytes(reefer_export.contents)
             report={'sha256':reefer_export.sha256,'rows':reefer_export.row_count,'file':str(reefer_config.destination)}

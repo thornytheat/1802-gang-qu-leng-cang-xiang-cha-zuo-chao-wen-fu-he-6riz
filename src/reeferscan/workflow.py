@@ -10,7 +10,7 @@ from .cabinet_features.service import reefer_learn_geometry, reefer_signal_row, 
 from .thaw_logit.service import reefer_fit, reefer_paired, reefer_local_sensitivity, reefer_measurement_uncertainty, reefer_grouped_fit_effects, reefer_attribution_breakdown, reefer_scored_revisions, reefer_low_high_accounts
 from .inspection_quality.service import reefer_calibrate, reefer_evaluate, reefer_benchmark, reefer_audit_residuals, reefer_reliability_points, reefer_choose_operating_threshold
 from .union_shift.service import reefer_watch, reefer_conditional_population, reefer_isolate_mix, reefer_paired_historical_reasons, reefer_observable_shift_alerts
-from .socket_round.service import reefer_build_plan, reefer_judge, reefer_affected, reefer_reserve_sensitivity, reefer_availability_impact
+from .socket_round.service import reefer_build_plan, reefer_judge, reefer_affected, reefer_reserve_sensitivity, reefer_availability_impact, reefer_build_robust_plan, reefer_point_action_baseline
 from .reefer_ledger.service import reefer_fingerprint
 
 reefer_DATA = Path(__file__).resolve().parents[2]/'sample_data'
@@ -79,6 +79,23 @@ class Session:
         key = reefer_fingerprint({'source':self.data_key,'scenario':scenario})
         return key, plan, scenario
 
+    def robust_preview(self, capacity=reefer_BASE_CAPACITY, unavailable=()):
+        """区间稳健试算：指纹同时绑定概率区间、排班策略与容量参数。"""
+        scenario = {'capacity':capacity,'unavailable':sorted(set(unavailable)),'strategy':'band-robust'}
+        plan, guard = reefer_build_robust_plan(self.candidates,capacity,scenario['unavailable'])
+        bands = {candidate.reference: candidate.band for candidate in self.candidates}
+        key = reefer_fingerprint({'source':self.data_key,'scenario':scenario,
+                                  'bands':bands,'cutoffs':{candidate.reference: candidate.cutoff
+                                                           for candidate in self.candidates}})
+        return key, plan, scenario, guard
+
+    def robust_document(self, capacity=reefer_BASE_CAPACITY, unavailable=()):
+        key,plan,scenario,guard = self.robust_preview(capacity,unavailable)
+        legacy_baseline = reefer_point_action_baseline(self.candidates,capacity,scenario['unavailable'])
+        return {'scenario':scenario,'fingerprint':key,'summary':plan.summary(),
+                'queue':[reefer_item.public() for reefer_item in plan.queue],
+                'guardrail':{**guard,'legacy_point_action':legacy_baseline},'evidence':self.evidence()}
+
     def document(self, capacity=reefer_BASE_CAPACITY, unavailable=()):
         key,plan,scenario = self.preview(capacity,unavailable)
         return {'scenario':scenario,'fingerprint':key,'summary':plan.summary(),
@@ -101,3 +118,9 @@ class Session:
         before = self.preview()[1]
         after = self.preview(capacity,unavailable)[1]
         return {'before':before.summary(),'after':after.summary(),'changed':reefer_affected(before,after)}
+
+    def robust_affected(self, capacity, unavailable):
+        """同一班容量下，区间稳健方案相对原点概率方案的逐单变化。"""
+        legacy = self.preview(capacity,unavailable)[1]
+        robust = self.robust_preview(capacity,unavailable)[1]
+        return reefer_affected(legacy,robust)

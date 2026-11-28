@@ -3,6 +3,7 @@ import {draw} from './plot.js';
 const $ = id => document.getElementById(id);
 const statusLabels = {scheduled:'已排入',manual:'人工复核',waiting:'等待容量',monitor:'持续观测',held:'分区暂停'};
 const reasonLabels = {AREA_UNAVAILABLE:'分区暂停',CAPACITY_SHORTFALL:'容量不足',BELOW_ACTION_THRESHOLD:'低于处置阈值',
+  BELOW_ACTION_BAND:'区间整体低于处置线',BAND_CROSS_RESERVED:'区间跨线已排入',BAND_CROSS_CAPACITY_SHORTFALL:'区间跨线待容量',
   CAPACITY_RESERVED:'已预留容量',OUTSIDE_READING_ENVELOPE:'读数超出适用范围',AREA_WITHOUT_HISTORY:'分区缺少历史',
   OUTSIDE_TRAINING_SUPPORT:'超出训练支持',CALIBRATION_REVIEW:'校准样本不足'};
 const numbers = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
@@ -28,14 +29,19 @@ async function request(path, options) {
 const post = (path, value) => request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
 const formatted = value => value == null ? '—' : numbers.format(value);
 const forecast = value => catalog.unit === '概率' ? `${formatted(value*100)}%` : formatted(value);
-const inputs = () => ({capacity:Number($('capacity').value),unavailable:$('unavailable').value ? [$('unavailable').value] : []});
+const inputs = () => ({capacity:Number($('capacity').value),unavailable:$('unavailable').value ? [$('unavailable').value] : [],
+  strategy:$('strategy').value});
 
 function metrics() {
-  const {summary,evidence} = active;
+  const {summary,evidence,guardrail,scenario} = active;
   const markers = [[catalog.capacity_label,summary.used + ' / ' + summary.capacity],
     ['排入 / 待复核',(summary.states.scheduled||0)+' / '+(summary.states.manual||0)],
     ['留出 '+evidence.validation.metric,formatted(evidence.validation.model)],
     ['交付隔离',evidence.source.rejected+' 筆']];
+  if (scenario.strategy === 'band-robust' && guardrail) {
+    markers.push(['点概率达线（原方案基线 '+guardrail.legacy_point_action+'）',String(guardrail.scheduled_point_action)],
+      ['最坏情况漏箱',String(guardrail.worst_case_missed)+' / '+guardrail.worst_case_eligible]);
+  }
   $('metrics').replaceChildren(...markers.map(([label,value])=>{
     const item=node('article',undefined,'metric');
     item.append(node('small',label),node('strong',String(value))); return item;
@@ -112,23 +118,27 @@ function render(report){
   active=report;ready=true;operatorKey='';
   $('issue').disabled=false;$('export').disabled=false;
   $('capacity').value=report.scenario.capacity;$('unavailable').value=report.scenario.unavailable[0]||'';
+  $('strategy').value=report.scenario.strategy||'point';
   metrics();renderRows();renderModel();charts();
   inspect(report.queue.some(row=>row.reference===selected)?selected:report.queue[0]?.reference);
 }
-function dirty(){ ready=false;$('issue').disabled=true;$('export').disabled=true;say('容量或分区已变更，请重算方案。'); }
+function dirty(){ ready=false;$('issue').disabled=true;$('export').disabled=true;say('容量、分区或策略已变更，请重算方案。'); }
 $('capacity').addEventListener('input',dirty);
 $('unavailable').addEventListener('change',dirty);
+$('strategy').addEventListener('change',dirty);
 for(const id of ['area','state'])$(id).addEventListener('change',renderRows);
 $('rows').addEventListener('click',event=>inspect(event.target.closest('button')?.dataset.reference));
 $('controls').addEventListener('submit',async event=>{
   event.preventDefault();const button=$('preview');button.disabled=true;
   $('capacity').disabled=true;$('unavailable').disabled=true;
-  try{const {report,comparison}=await post('/api/preview',inputs());render(report);say(`已重算 · ${comparison.changed.length} 笔变更`);}
+  try{const {report,comparison}=await post('/api/preview',inputs());render(report);
+    const note=report.guardrail?` · 点概率达线 ${report.guardrail.scheduled_point_action}（基线 ${report.guardrail.legacy_point_action}）· 最坏情况漏箱 ${report.guardrail.worst_case_missed}`:'';
+    say(`已重算 · ${comparison.changed.length} 笔变更${note}`);}
   catch(error){say(error.message,true);}finally{button.disabled=false;$('capacity').disabled=false;$('unavailable').disabled=false;}
 });
 $('export').addEventListener('click',()=>{
   if(!ready)return;
-  const query=new URLSearchParams({capacity:active.scenario.capacity});
+  const query=new URLSearchParams({capacity:active.scenario.capacity,strategy:active.scenario.strategy||'point'});
   active.scenario.unavailable.forEach(area=>query.append('unavailable',area));
   const link=node('a');link.href='/api/export?'+query;link.download='';document.body.append(link);link.click();link.remove();
 });
